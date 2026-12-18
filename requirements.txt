@@ -1,6 +1,7 @@
 streamlit
-google-generativeai
+google-genai
 transformers
 torch
+torchvision
 pandas
 requests

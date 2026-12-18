@@ -10,7 +10,13 @@ import requests
 import os
 from google import genai
 
-client =genai.Client(api_key=os.getenv("GOOGLE_API_KEY"))
+api_key = st.secrets.get("GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY")
+
+if not api_key:
+    st.error("Gemini API key is not configured.")
+    st.stop()
+
+client = genai.Client(api_key=api_key)
 
 # function for getting response and giving it to chatbot
 from google.genai.errors import ServerError
