@@ -28,6 +28,15 @@ SUPABASE_ANON_KEY = "your Supabase anon or publishable key"
 
 Do not commit secrets to GitHub.
 
+## 3a. Sync trusted contacts with Android
+1. Open Supabase -> SQL Editor and run `supabase_contact_sync.sql` once. It adds a private per-user contacts table protected by Row Level Security.
+2. Deploy the updated `main.py` so the website's SOS tab reads and saves that table.
+3. In the Android app, enter the same Supabase project URL and anon / publishable key shown in Project Settings -> API.
+4. Sign in with the same email and password used on the website. The Android app does not save the password or hard-code the key.
+5. Choose **Upload local contacts** to replace the account's saved contacts with this device's entries, or **Download website contacts** to replace this device's entries with the website copy.
+
+Never enter the Supabase `service_role` key in Android or Streamlit client code. Contact syncing uses the signed-in user's token and the table's per-user RLS policy. The app syncs contacts only when you choose upload or download.
+
 ## 4. Deploy
 1. Replace the repository's `main.py` with this version.
 2. Replace `requirements.txt` with the included version.

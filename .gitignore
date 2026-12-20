@@ -8,3 +8,10 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Android Studio / Gradle local files
+.gradle/
+.kotlin/
+.idea/
+local.properties
+**/build/

@@ -28,9 +28,18 @@ create table if not exists public.mood_history (
     recorded_at timestamptz not null default now()
 );
 
+create table if not exists public.emergency_contacts (
+    user_id uuid primary key references auth.users(id) on delete cascade,
+    family_name text not null default '',
+    family_phone text not null default '',
+    doctor_phone text not null default '',
+    updated_at timestamptz not null default now()
+);
+
 alter table public.chat_history enable row level security;
 alter table public.journal_entries enable row level security;
 alter table public.mood_history enable row level security;
+alter table public.emergency_contacts enable row level security;
 
 drop policy if exists "Users manage their own chat history" on public.chat_history;
 create policy "Users manage their own chat history"
@@ -53,8 +62,16 @@ to authenticated
 using (auth.uid() = user_id)
 with check (auth.uid() = user_id);
 
+drop policy if exists "Users manage their own emergency contacts" on public.emergency_contacts;
+create policy "Users manage their own emergency contacts"
+on public.emergency_contacts for all
+to authenticated
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.chat_history to authenticated;
 grant select, insert, update, delete on public.journal_entries to authenticated;
 grant select, insert, update, delete on public.mood_history to authenticated;
+grant select, insert, update, delete on public.emergency_contacts to authenticated;
 grant usage, select on all sequences in schema public to authenticated;

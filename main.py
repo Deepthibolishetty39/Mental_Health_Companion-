@@ -14,6 +14,15 @@ from transformers import pipeline
 # Page configuration
 # ---------------------------------------------------------------------
 st.set_page_config(page_title="Mental Health Companion", page_icon="💗", layout="wide")
+st.markdown("""
+<style>
+.stApp { background: linear-gradient(150deg, #f4f8ff 0%, #fbf8ff 48%, #f5fbf8 100%); }
+[data-testid="stHeader"] { background: transparent; }
+[data-testid="stSidebar"] { background: #f0f4fb; }
+[data-testid="stChatMessage"] { border: 1px solid #e4eaf2; border-radius: 16px; padding: 0.75rem 1rem; }
+div.stButton > button { border-radius: 14px; min-height: 2.7rem; }
+</style>
+""", unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------
 # Secrets and Supabase connection
@@ -151,14 +160,14 @@ def get_chatbot_response(user_input: str, mood: str) -> str:
 You are a friendly, empathetic mental health support assistant.
 The user is feeling {mood}.
 Respond with kindness, understanding, and practical supportive suggestions.
-Keep the response concise, around 2-4 sentences.
+Keep the response fast and concise: use 1-3 short sentences and one practical next step.
 Do not diagnose or claim to provide therapy or emergency care.
 User says: "{user_input}"
 """
     # Use model names supported by the Google AI project configured by the owner.
     models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
     for model in models:
-        for attempt in range(2):
+        for attempt in range(1):
             try:
                 response = gemini_client.models.generate_content(
                     model=model,
@@ -168,10 +177,7 @@ User says: "{user_input}"
                     return response.text
                 return "I'm here to listen. Could you tell me a little more?"
             except ServerError:
-                if attempt == 0:
-                    time.sleep(2)
-                else:
-                    break
+                break
             except Exception:
                 break
     return (
@@ -249,6 +255,27 @@ def load_journal_entries(limit: int = 100):
     return response.data or []
 
 
+def load_emergency_contact():
+    response = (
+        supabase.table("emergency_contacts")
+        .select("family_name,family_phone,doctor_phone,updated_at")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    return response.data[0] if response.data else {}
+
+
+def save_emergency_contact(family_name: str, family_phone: str, doctor_phone: str):
+    supabase.table("emergency_contacts").upsert({
+        "user_id": user_id,
+        "family_name": family_name,
+        "family_phone": family_phone,
+        "doctor_phone": doctor_phone,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }, on_conflict="user_id").execute()
+
+
 def save_chat_and_mood(user_message: str, bot_response: str, emotion: str, score: float):
     now = datetime.now(timezone.utc).isoformat()
     supabase.table("chat_history").insert({
@@ -275,7 +302,7 @@ st.caption(f"Signed in as {st.session_state.user.email}")
 if st.sidebar.button("Sign out"):
     sign_out()
 
-tab1, tab2, tab3 = st.tabs(["Chat with Buddy", "Journal", "Relax & Laugh"])
+tab1, tab2, tab3, tab4 = st.tabs(["💬 Chat", "📓 Journal", "🌿 Relax", "🆘 SOS"])
 
 # Load persisted data on each rerun; data is not dependent on session_state.
 try:
@@ -290,8 +317,8 @@ except Exception as exc:
     st.stop()
 
 with tab1:
-    st.header("Mental Health Companion Chatbot")
-    st.write("Your buddy in stressful situations")
+    st.header("A little support, when you need it")
+    st.write("Share what’s on your mind, or tap a quick check-in to get started.")
     hour = datetime.now().hour
     if hour < 12:
         greeting = "Good morning! How are you feeling today?"
@@ -301,7 +328,13 @@ with tab1:
         greeting = "Good evening! How are you feeling tonight?"
     st.write(greeting)
 
-    user_input = st.chat_input("How are you feeling, buddy?")
+    quick_replies = ["I feel anxious", "I need a calming exercise", "I just want to talk"]
+    quick_cols = st.columns(3)
+    for index, prompt_text in enumerate(quick_replies):
+        if quick_cols[index].button(prompt_text, key=f"quick_reply_{index}", use_container_width=True):
+            st.session_state.pending_message = prompt_text
+    typed_message = st.chat_input("What’s on your mind?")
+    user_input = typed_message or st.session_state.pop("pending_message", None)
     if user_input:
         with st.spinner("Buddy is listening..."):
             result = emotion_model(user_input)[0]
@@ -451,3 +484,54 @@ with tab3:
                 st.success(f"{quote['q']} — {quote['a']}")
         except Exception:
             st.error("Couldn't fetch this right now. Please try again later.")
+
+with tab4:
+    st.header("SOS and trusted contacts")
+    st.warning(
+        "This app does not monitor movement or automatically contact anyone. "
+        "If you are in immediate danger, call your local emergency number now."
+    )
+    st.write("Your signed-in account can share these contacts with the Android app.")
+    try:
+        saved_contact = load_emergency_contact()
+    except Exception:
+        saved_contact = {}
+        st.info("Run supabase_contact_sync.sql in Supabase SQL Editor to enable contact sync.")
+    with st.form("trusted_contact_form"):
+        contact_name = st.text_input(
+            "Family / trusted contact name",
+            value=saved_contact.get("family_name", ""),
+            key="sos_contact_name",
+        )
+        contact_phone = st.text_input(
+            "Family / trusted contact phone (include country code)",
+            value=saved_contact.get("family_phone", ""),
+            key="sos_contact_phone",
+        )
+        doctor_phone = st.text_input(
+            "Doctor / second contact phone (optional)",
+            value=saved_contact.get("doctor_phone", ""),
+            key="sos_doctor_phone",
+        )
+        save_contacts = st.form_submit_button("Save and sync trusted contacts")
+    if save_contacts:
+        try:
+            save_emergency_contact(contact_name.strip(), contact_phone.strip(), doctor_phone.strip())
+            st.success("Trusted contacts saved to your private account. Android can download them after signing in.")
+        except Exception as exc:
+            st.error(f"Could not save contacts. Run the contact sync SQL migration first. Details: {exc}")
+    if contact_phone.strip():
+        import urllib.parse
+        safe_phone = "".join(ch for ch in contact_phone if ch.isdigit() or ch == "+")
+        display_name = contact_name.strip() or "trusted contact"
+        sos_text = urllib.parse.quote("I need help. Please contact me as soon as possible.")
+        call_col, sms_col = st.columns(2)
+        call_col.link_button(f"Call {display_name}", f"tel:{safe_phone}", type="primary", use_container_width=True)
+        sms_col.link_button("Prepare SOS text", f"sms:{safe_phone}?body={sos_text}", use_container_width=True)
+        st.caption("Your phone will ask you to place the call or send the text. This app does not send it in the background.")
+    else:
+        st.info("Enter a contact number to enable call and text shortcuts. Contact details are not saved by this prototype.")
+    st.caption(
+        "Automatic tremor detection needs a phone sensor app that can send motion events to this service. "
+        "Panic alerts also need an opt-in setting and a tested response plan."
+    )
